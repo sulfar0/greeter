@@ -1,0 +1,200 @@
+diff --git a/src/greeter/greeter_surface.cpp b/src/greeter/greeter_surface.cpp
+index 8fc3a68..52b0e24 100644
+--- a/src/greeter/greeter_surface.cpp
++++ b/src/greeter/greeter_surface.cpp
+@@ -325,7 +325,7 @@ void GreeterSurface::initialize(RenderContext* context) {
+   m_root.addChild(std::move(panel));
+ 
+   auto pwField = std::make_unique<Input>();
+-  pwField->setPlaceholder("Type password");
++  pwField->setPlaceholder("Password");
+   pwField->setPasswordMode(true);
+   pwField->setControlHeight(Style::controlHeight());
+   pwField->setOnChange([this](const std::string& value) { m_password = value; });
+@@ -1149,7 +1149,7 @@ void GreeterSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
+     }
+   }
+ 
+-  const float panelWidth = std::clamp(sw * 0.32f, Style::scaled(440.0f), Style::scaled(540.0f));
++  const float panelWidth = std::clamp(sw * 0.22f, Style::scaled(280.0f), Style::scaled(320.0f));
+   const float rowHeight = Style::controlHeightLg();
+   const float rowGap = Style::spaceSm();
+   const float panelPadding = Style::spaceLg();
+@@ -1175,12 +1175,9 @@ void GreeterSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
+   const float headerToContentGap = Style::spaceLg();
+   const float headerBlockHeight = headerTopPadding + headerGlyphBlock + subtitleGap + headerToContentGap;
+ 
+-  const float sessionRowH = rowHeight;
+-  const float sessionRowGap = rowGap;
+-
+   const float userBlockHeight = showsUserDropdown() ? rowHeight : 0.0f;
+-  const float userPickerContentHeight = userBlockHeight + sessionRowGap + sessionRowH;
+-  const float passwordContentHeight = Style::controlHeight() + sessionRowGap + sessionRowH;
++  const float userPickerContentHeight = userBlockHeight;
++  const float passwordContentHeight = Style::controlHeight();
+   const float contentBlockHeight = m_passwordVisible ? passwordContentHeight : userPickerContentHeight;
+ 
+   const bool hasStatus = !m_status.empty();
+@@ -1201,7 +1198,7 @@ void GreeterSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
+   const float panelHeight =
+       std::clamp(panelInnerHeight + panelTopPadding + panelBottomPadding, minPanelHeight, maxPanelHeight);
+   const float panelX = ox + std::round((sw - panelWidth) * 0.5f);
+-  const float panelY = oy + std::round((sh - panelHeight) * 0.5f);
++  const float panelY = oy + std::round((sh - panelHeight) * 0.5f) + Style::scaled(48.0f);
+   const float contentLeft = panelX + panelPadding;
+   const float contentWidth = panelWidth - panelPadding * 2.0f;
+ 
+@@ -1345,9 +1342,9 @@ void GreeterSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
+ 
+   const bool showPasswordStep = m_passwordVisible;
+   const bool showBackButton = showPasswordStep && showsUserDropdown();
+-  const float buttonRadius = Style::scaledRadiusMd();
+-  m_loginButton->setRadius(buttonRadius);
+-  m_backButton->setRadius(buttonRadius);
++  const float pillRadius = Style::scaledRadius(Style::controlHeightBase * 0.5f);
++  m_loginButton->setRadius(pillRadius);
++  m_backButton->setRadius(Style::scaledRadiusMd());
+   m_passwordField->setVisible(showPasswordStep);
+   m_loginButton->setVisible(showPasswordStep);
+   m_backButton->setVisible(showBackButton);
+@@ -1368,29 +1365,36 @@ void GreeterSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
+       }
+     }
+ 
+-    m_passwordField->setSize(inputWidth, 0.0f);
++    // Kotak password selebar area konten
++    m_passwordField->setSize(contentWidth, 0.0f);
+     m_passwordField->setPosition((contentLeft), (contentTop));
+     m_passwordField->layout(*renderer);
+ 
+-    m_loginButton->setSize(buttonWidth, Style::controlHeight());
+-    m_loginButton->setPosition((contentLeft + inputWidth + gap), (contentTop));
++    // Tombol Enter diletakkan di dalam ujung kanan kolom password
++    const float innerInset = Style::scaled(5.0f);
++    const float innerBtnSize = std::max(22.0f, Style::controlHeight() - innerInset * 2.0f);
++    m_loginButton->setZIndex(7);
++    m_loginButton->setRadius(innerBtnSize * 0.5f);
++    m_loginButton->setSize(innerBtnSize, innerBtnSize);
++    m_loginButton->setPosition(
++        (contentLeft + contentWidth - innerBtnSize - innerInset),
++        (contentTop + innerInset)
++    );
+     m_loginButton->layout(*renderer);
+     if (Glyph* loginGlyph = m_loginButton->glyph()) {
+       (void)loginGlyph->measure(*renderer);
+       const auto glyphMetrics = renderer->measureGlyph(loginGlyph->codepoint(), loginGlyph->fontSize());
+       const float glyphW = glyphMetrics.right - glyphMetrics.left;
+       const float glyphH = glyphMetrics.bottom - glyphMetrics.top;
+-      const float glyphY = std::round(Style::controlHeight() * 0.5f - (glyphMetrics.top + glyphMetrics.bottom) * 0.5f);
+-      loginGlyph->setPosition(std::round(buttonWidth * 0.5f - (glyphMetrics.left + glyphMetrics.right) * 0.5f), glyphY);
++      const float glyphY = std::round(innerBtnSize * 0.5f - (glyphMetrics.top + glyphMetrics.bottom) * 0.5f);
++      loginGlyph->setPosition(std::round(innerBtnSize * 0.5f - (glyphMetrics.left + glyphMetrics.right) * 0.5f), glyphY);
+       loginGlyph->setSize(std::max(glyphW, 1.0f), std::max(glyphH, 1.0f));
+     }
+   } else {
+     m_backButton->setVisible(false);
+   }
+ 
+-  const float sessionY = m_passwordVisible ? (contentTop + Style::controlHeight() + sessionRowGap)
+-                                           : (contentTop + userBlockHeight + sessionRowGap);
+-  layoutPanelSessionSelector(contentLeft, sessionY, contentWidth, sessionRowH);
++
+ 
+   if (hasStatus) {
+     const float statusY = contentTop + contentBlockHeight + statusGap;
+@@ -2777,28 +2781,56 @@ void GreeterSurface::layoutPowerButtons(float ox, float oy, float sw, float sh)
+     }
+   };
+ 
+-  // Determine horizontal placement: right-aligned (default) or left-aligned
+-  if (m_powerButtonsPosition == "bottom-left" || m_powerButtonsPosition == "top-left") {
+-    // Left-aligned: firmware → reboot → shutdown (left to right)
+-    float x = ox + margin;
+-    if (m_firmwareButton != nullptr) {
+-      place(m_firmwareButton, x);
+-      x += size + gap;
+-    }
+-    place(m_rebootButton, x);
+-    x += size + gap;
+-    place(m_shutdownButton, x);
+-  } else {
+-    // Right-aligned (default): shutdown → reboot → firmware (right to left)
+-    float x = ox + sw - size - margin;
+-    place(m_shutdownButton, x);
+-    x -= size + gap;
+-    place(m_rebootButton, x);
+-    if (m_firmwareButton != nullptr) {
+-      x -= size + gap;
+-      place(m_firmwareButton, x);
++  // Hitung lebar pill session agar rapat mengikuti teks
++  syncPanelSessionChrome();
++  float pillW = Style::scaled(130.0f);
++  if (m_sessionSelectLabel != nullptr) {
++    m_sessionSelectLabel->setMaxWidth(sw * 0.4f);
++    m_sessionSelectLabel->measure(*renderer);
++    float iconW = 0.0f;
++    if (m_sessionSelectIcon != nullptr) {
++      (void)m_sessionSelectIcon->measure(*renderer);
++      const auto im = renderer->measureGlyph(m_sessionSelectIcon->codepoint(), m_sessionSelectIcon->fontSize());
++      iconW = (im.right - im.left) + Style::spaceSm();
+     }
++    pillW = Style::spaceMd() + iconW + m_sessionSelectLabel->width() + Style::spaceMd() + Style::scaled(18.0f);
++  }
++
++  const float bottomY = oy + sh - size - margin;
++  y = bottomY;
++
++  if (m_firmwareButton != nullptr) {
++    m_firmwareButton->setVisible(false);
++  }
++
++  const float powerCount = 2.0f;
++  const float totalWidth = pillW + gap + (powerCount * size) + ((powerCount - 1.0f) * gap);
++  float x = ox + std::round((sw - totalWidth) * 0.5f);
++
++  // Gambar pill session (niri) di sisi kiri grup tengah bawah
++  layoutPanelSessionSelector(x, bottomY, pillW, size);
++  if (m_sessionSelectBox != nullptr) {
++    m_sessionSelectBox->setStyle(
++        RoundedRectStyle{
++            .fill = colorForRole(ColorRole::SurfaceVariant),
++            .border = colorForRole(ColorRole::Outline),
++            .fillMode = FillMode::Solid,
++            .radius = Style::scaledRadius(Style::controlHeightBase * 0.5f),
++            .softness = 1.0f,
++            .borderWidth = Style::borderWidth(),
++        }
++    );
++    m_sessionSelectBox->layout(*renderer);
+   }
++  if (m_sessionSelectGlyph != nullptr) {
++    m_sessionSelectGlyph->setVisible(false);
++  }
++  x += pillW + gap;
++
++  // Gambar tombol reboot dan shutdown tepat di kanannya
++  place(m_rebootButton, x);
++  x += size + gap;
++  place(m_shutdownButton, x);
+ }
+ 
+ void GreeterSurface::layoutClock(
+@@ -2845,15 +2877,16 @@ void GreeterSurface::layoutClock(
+   float blockX = panelX + (panelWidth - blockWidth) * 0.5f;
+   float blockY = 0.0f;
+   if (m_clockPosition == "above-panel") {
++    const float clockPanelGap = Style::spaceXl() + Style::scaled(28.0f);
+     float minimumY = oy + margin;
+     if (m_configErrorBanner != nullptr && m_configErrorBanner->visible()) {
+       minimumY = std::max(minimumY, m_configErrorBanner->y() + m_configErrorBanner->height() + Style::spaceSm());
+     }
+-    blockY = panelY - totalHeight - Style::spaceXl();
++    blockY = panelY - totalHeight - clockPanelGap;
+     if (blockY < minimumY && m_clockDateLabel->visible()) {
+       m_clockDateLabel->setVisible(false);
+       totalHeight = blockHeight();
+-      blockY = panelY - totalHeight - Style::spaceXl();
++      blockY = panelY - totalHeight - clockPanelGap;
+     }
+     if (blockY < minimumY) {
+       m_clockTimeLabel->setVisible(false);
