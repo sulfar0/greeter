@@ -2,37 +2,17 @@
 
 ## requirement
 
-1. Download `build-noctalia-greeter.sh`, `noctalia-greeter-radova.patch`, and
-   `radova-wallpaper-greeter.png`.
-2. Place all three files in the same folder. Do not rename the patch.
+1. Download `build-noctalia-greeter.sh`, `PKGBUILD`,
+   `noctalia-greeter-radova.patch`, and `radova-wallpaper-greeter.png`.
+2. Place all four files in the same folder. Do not rename the patch.
 3. Open a terminal in that folder.
 
 ## package
 
-Radova is Arch Linux based. The build script checks for and installs missing
-build/runtime dependencies with `pacman`. It does **not** install the
-`noctalia-greeter` package; it builds Noctalia Greeter from source and installs
-the compiled result.
-
-The dependency packages used by the script are:
-
-```text
-gcc make pkgconf git meson ninja greetd dbus
-wayland wayland-protocols wlroots0.20 libinput libglvnd
-freetype2 fontconfig cairo pango harfbuzz libxkbcommon glib2
-tomlplusplus nlohmann-json stb libwebp libjxl librsvg libxml2
-```
-
-You do not need to install these manually first when `pacman` is available;
-the script will do that. To install or verify them beforehand, run:
-
-```sh
-sudo pacman -S --needed \
-  gcc make pkgconf git meson ninja greetd dbus \
-  wayland wayland-protocols wlroots0.20 libinput libglvnd \
-  freetype2 fontconfig cairo pango harfbuzz libxkbcommon glib2 \
-  tomlplusplus nlohmann-json stb libwebp libjxl librsvg libxml2
-```
+Radova is Arch Linux based. The `PKGBUILD` builds a package with `makepkg`,
+including the compiled greeter and fallback wallpaper. The script installs
+the resulting `.pkg.tar.zst` with `pacman`; `makepkg` resolves the declared
+build and runtime dependencies.
 
 ## run shellscript
 
@@ -43,18 +23,32 @@ chmod +x build-noctalia-greeter.sh
 ./build-noctalia-greeter.sh
 ```
 
-It clones upstream `main`, applies the Radova patch, compiles a release build,
-runs the tests, then installs the result under `/usr`. The script requests
-administrator access only when needed. After installation, it backs up
+It clones upstream `main`, applies the Radova patch, compiles and tests the
+package, and saves the resulting `.pkg.tar.zst` beside the script before
+installing it, using a short filename such as
+`noctalia-greeter-radova-1-x86_64.pkg.tar.zst`. The package metadata still
+records the upstream revision. Run the script as a regular user, not with `sudo`. The script
+requests administrator access only when needed. After installation, it backs up
 `/etc/greetd/config.toml` and changes the `[default_session]` command from
 `agreety` to `/usr/bin/noctalia-greeter-session`, preserving the other settings.
 It does not change PAM or enable/restart the greetd service. If it finds a
 custom greetd command, it stops instead of overwriting it.
 
 The script also initializes the system greeter state, installs
-`radova-wallpaper-greeter.png` under `/var/lib/noctalia-greeter`, and sets it as
-the global wallpaper in `greeter.toml`. Existing greeter settings are preserved;
-the script backs up `greeter.toml` before updating the wallpaper configuration.
+`radova-wallpaper-greeter.png` under `/var/lib/noctalia-greeter` as the initial
+wallpaper, and selects the **Synced** color scheme. The image is stored in
+`sync.toml` as a fallback; a Noctalia appearance sync replaces it with the
+current Noctalia wallpaper. The script removes declarative palette and
+wallpaper overrides from `greeter.toml` so they cannot block synced values.
+Other greeter settings are preserved, and both TOML files are backed up before
+being updated.
+
+To make the greeter follow the current Noctalia wallpaper and its colors, open
+Noctalia Shell and select **Settings → Security → Noctalia Greeter → Sync Now**.
+Enable **Auto-Sync Greeter** on that page to keep the wallpaper and palette
+updated when they change. This requires a compatible, up-to-date Noctalia Shell
+and Greeter installation. Until the first successful sync, the Radova fallback
+wallpaper is shown and the greeter uses its built-in colors.
 
 If greetd is already running, restart it from another TTY or administrator
 shell to apply the wallpaper:

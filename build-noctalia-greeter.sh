@@ -6,6 +6,7 @@ UPSTREAM_BRANCH="${NOCTALIA_GREETER_BRANCH:-main}"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 OVERLAY_PATCH="$SCRIPT_DIR/noctalia-greeter-radova.patch"
 WALLPAPER_FILE="$SCRIPT_DIR/radova-wallpaper-greeter.png"
+PKGBUILD_FILE="$SCRIPT_DIR/PKGBUILD"
 
 if [[ ! -f "$OVERLAY_PATCH" ]]; then
   printf 'ERROR: Local changes patch not found: %s\n' "$OVERLAY_PATCH" >&2
@@ -14,6 +15,11 @@ fi
 
 if [[ ! -f "$WALLPAPER_FILE" ]]; then
   printf 'ERROR: Radova wallpaper not found: %s\n' "$WALLPAPER_FILE" >&2
+  exit 1
+fi
+
+if [[ ! -f "$PKGBUILD_FILE" ]]; then
+  printf 'ERROR: PKGBUILD not found: %s\n' "$PKGBUILD_FILE" >&2
   exit 1
 fi
 
@@ -112,7 +118,7 @@ ROOT_SCRIPT
 }
 
 configure_greeter_wallpaper() {
-  printf '==> Installing Radova wallpaper and configuring the greeter...\n'
+  printf '==> Installing the fallback wallpaper and enabling synced appearance...\n'
   run_privileged bash -s -- "$WALLPAPER_FILE" <<'ROOT_SCRIPT'
 set -Eeuo pipefail
 
@@ -120,6 +126,7 @@ wallpaper_file="$1"
 state_dir="/var/lib/noctalia-greeter"
 apply_appearance="/usr/bin/noctalia-greeter-apply-appearance"
 config_file="$state_dir/greeter.toml"
+sync_file="$state_dir/sync.toml"
 wallpaper_path="$state_dir/radova-wallpaper-greeter.png"
 
 "$apply_appearance" --setup-system
@@ -135,13 +142,74 @@ install -o "$greeter_user" -g "$greeter_group" -m 0644 -- "$wallpaper_file" "$wa
 temporary_file="$(mktemp "${config_file}.tmp.XXXXXX")"
 trap 'rm -f -- "$temporary_file"' EXIT
 
-awk -v wallpaper_path="$wallpaper_path" '
-  function add_missing_hide_logo() {
+awk '
+  function finish_appearance() {
     if (!hide_logo_set) {
       print "hide_logo = true"
       hide_logo_set = 1
     }
+    if (!scheme_set) {
+      print "scheme = \"Synced\""
+      scheme_set = 1
+    }
   }
+  /^[[:space:]]*\[/ {
+    if (in_appearance) {
+      finish_appearance()
+    }
+    in_appearance = ($0 ~ /^[[:space:]]*\[appearance\][[:space:]]*(#.*)?$/)
+    if (in_appearance) {
+      found_appearance = 1
+    }
+    in_skip = ($0 ~ /^[[:space:]]*\[appearance\.palette\][[:space:]]*(#.*)?$/ || $0 ~ /^[[:space:]]*\[appearance\.wallpaper\][[:space:]]*(#.*)?$/)
+    if (!in_skip) {
+      print
+    }
+    next
+  }
+  in_skip {
+    next
+  }
+  in_appearance && /^[[:space:]]*hide_logo[[:space:]]*=/ {
+    if (!hide_logo_set) {
+      print "hide_logo = true"
+      hide_logo_set = 1
+    }
+    next
+  }
+  in_appearance && /^[[:space:]]*scheme[[:space:]]*=/ {
+    if (!scheme_set) {
+      print "scheme = \"Synced\""
+      scheme_set = 1
+    }
+    next
+  }
+  { print }
+  END {
+    if (in_appearance) {
+      finish_appearance()
+    } else if (!found_appearance) {
+      print ""
+      print "[appearance]"
+      print "hide_logo = true"
+      print "scheme = \"Synced\""
+    }
+  }
+' "$config_file" > "$temporary_file"
+
+if ! cmp -s "$config_file" "$temporary_file"; then
+  backup_file="${config_file}.bak.$(date +%Y%m%d%H%M%S).$$"
+  chown --reference="$config_file" "$temporary_file"
+  chmod --reference="$config_file" "$temporary_file"
+  cp -a -- "$config_file" "$backup_file"
+  mv -f -- "$temporary_file" "$config_file"
+  printf '==> Enabled the Synced scheme and removed declarative palette/wallpaper overrides in %s (backup: %s).\n' "$config_file" "$backup_file"
+fi
+
+temporary_file="$(mktemp "${sync_file}.tmp.XXXXXX")"
+trap 'rm -f -- "$temporary_file"' EXIT
+
+awk -v wallpaper_path="$wallpaper_path" '
   function add_missing_wallpaper_keys() {
     if (!path_set) {
       print "path = \"" wallpaper_path "\""
@@ -152,76 +220,30 @@ awk -v wallpaper_path="$wallpaper_path" '
       fill_mode_set = 1
     }
   }
-  /^[[:space:]]*\[appearance\][[:space:]]*(#.*)?$/ {
-    if (in_appearance) {
-      add_missing_hide_logo()
-    }
-    in_appearance = 1
-    found_appearance = 1
-    print
-    next
-  }
-  /^[[:space:]]*\[appearance\.wallpaper\][[:space:]]*(#.*)?$/ {
-    if (in_appearance) {
-      add_missing_hide_logo()
-    }
-    if (!found_appearance) {
-      print "[appearance]"
-      print "hide_logo = true"
-      found_appearance = 1
-    }
-    in_appearance = 0
-    in_wallpaper = 1
-    found_wallpaper = 1
-    print
-    next
-  }
   /^[[:space:]]*\[/ {
-    if (in_appearance) {
-      add_missing_hide_logo()
-      in_appearance = 0
+    if (in_wallpaper) {
+      add_missing_wallpaper_keys()
+      in_wallpaper = 0
     }
-    if (!found_appearance && $0 ~ /^[[:space:]]*\[appearance\./) {
-      print "[appearance]"
-      print "hide_logo = true"
-      found_appearance = 1
-      hide_logo_set = 1
+    if ($0 ~ /^[[:space:]]*\[appearance\.wallpaper\][[:space:]]*(#.*)?$/) {
+      in_wallpaper = 1
+      found_wallpaper = 1
     }
-  }
-  in_appearance && /^[[:space:]]*hide_logo[[:space:]]*=/ {
-    if (!hide_logo_set) {
-      print "hide_logo = true"
-      hide_logo_set = 1
-    }
+    print
     next
-  }
-  in_wallpaper && /^[[:space:]]*\[/ {
-    add_missing_wallpaper_keys()
-    in_wallpaper = 0
   }
   in_wallpaper && /^[[:space:]]*path[[:space:]]*=/ {
-    if (!path_set) {
-      print "path = \"" wallpaper_path "\""
-      path_set = 1
-    }
+    path_set = 1
+    print
     next
   }
   in_wallpaper && /^[[:space:]]*fill_mode[[:space:]]*=/ {
-    if (!fill_mode_set) {
-      print "fill_mode = \"crop\""
-      fill_mode_set = 1
-    }
+    fill_mode_set = 1
+    print
     next
   }
   { print }
   END {
-    if (in_appearance) {
-      add_missing_hide_logo()
-    } else if (!found_appearance) {
-      print ""
-      print "[appearance]"
-      print "hide_logo = true"
-    }
     if (in_wallpaper) {
       add_missing_wallpaper_keys()
     } else if (!found_wallpaper) {
@@ -231,62 +253,32 @@ awk -v wallpaper_path="$wallpaper_path" '
       print "fill_mode = \"crop\""
     }
   }
-' "$config_file" > "$temporary_file"
+' "$sync_file" > "$temporary_file"
 
-if cmp -s "$config_file" "$temporary_file"; then
-  printf '==> Radova wallpaper is configured and the Noctalia logo is hidden.\n'
-  exit 0
+if ! cmp -s "$sync_file" "$temporary_file"; then
+  backup_file="${sync_file}.bak.$(date +%Y%m%d%H%M%S).$$"
+  chown --reference="$sync_file" "$temporary_file"
+  chmod --reference="$sync_file" "$temporary_file"
+  cp -a -- "$sync_file" "$backup_file"
+  mv -f -- "$temporary_file" "$sync_file"
+  printf '==> Installed the Radova fallback wallpaper in %s (backup: %s).\n' "$sync_file" "$backup_file"
 fi
-
-backup_file="${config_file}.bak.$(date +%Y%m%d%H%M%S).$$"
-chown --reference="$config_file" "$temporary_file"
-chmod --reference="$config_file" "$temporary_file"
-cp -a -- "$config_file" "$backup_file"
-mv -f -- "$temporary_file" "$config_file"
-trap - EXIT
-printf '==> Configured Radova wallpaper and hid the Noctalia logo in %s (backup: %s).\n' "$config_file" "$backup_file"
 ROOT_SCRIPT
 }
 
-if command -v pacman >/dev/null 2>&1; then
-  # Upstream build/runtime packages plus the tools used by this script.
-  arch_dependencies=(
-    gcc make pkgconf git meson ninja
-    greetd dbus
-    wayland wayland-protocols wlroots0.20 libinput libglvnd
-    freetype2 fontconfig cairo pango harfbuzz libxkbcommon glib2
-    tomlplusplus nlohmann-json stb libwebp libjxl librsvg libxml2
-  )
-  missing_dependencies=()
-  for package in "${arch_dependencies[@]}"; do
-    if ! pacman -Qq "$package" >/dev/null 2>&1; then
-      missing_dependencies+=("$package")
-    fi
-  done
-  if ((${#missing_dependencies[@]})); then
-    printf '==> Installing required Arch packages: %s\n' "${missing_dependencies[*]}"
-    run_privileged pacman -S --needed "${missing_dependencies[@]}"
-  fi
-fi
-
-for command_name in git meson ninja pkg-config; do
+for command_name in makepkg pacman; do
   if ! command -v "$command_name" >/dev/null 2>&1; then
     printf 'ERROR: Required command not found: %s\n' "$command_name" >&2
     exit 1
   fi
 done
 
-if ! pkg-config --exists wlroots-0.20; then
-  printf 'ERROR: Required build dependency wlroots-0.20 was not found by pkg-config.\n' >&2
-  printf 'Arch: sudo pacman -S --needed wlroots0.20\n' >&2
-  printf 'Debian/Ubuntu: sudo apt install libwlroots-0.20-dev\n' >&2
-  printf 'The CMake message from Meson is a fallback lookup; installing CMake alone does not provide wlroots.\n' >&2
+if (( EUID == 0 )); then
+  printf 'ERROR: makepkg must not be run as root. Run this script as a regular user.\n' >&2
   exit 1
 fi
 
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/noctalia-greeter-build.XXXXXX")"
-SOURCE_DIR="$WORK_DIR/source"
-BUILD_DIR="$WORK_DIR/build"
 
 cleanup() {
   if [[ "${NOCTALIA_GREETER_KEEP_BUILD:-0}" == 1 ]]; then
@@ -297,27 +289,34 @@ cleanup() {
 }
 trap cleanup EXIT
 
-printf '==> Cloning Noctalia Greeter %s from %s...\n' "$UPSTREAM_BRANCH" "$UPSTREAM_URL"
-git clone --branch "$UPSTREAM_BRANCH" "$UPSTREAM_URL" "$SOURCE_DIR"
+export NOCTALIA_GREETER_UPSTREAM_URL="$UPSTREAM_URL"
+export NOCTALIA_GREETER_BRANCH="$UPSTREAM_BRANCH"
+cp -- "$PKGBUILD_FILE" "$OVERLAY_PATCH" "$WALLPAPER_FILE" "$WORK_DIR/"
 
-printf '==> Reapplying local greeter changes...\n'
-if ! git -C "$SOURCE_DIR" apply --3way --index --quiet --whitespace=nowarn "$OVERLAY_PATCH"; then
-  printf 'ERROR: Local changes conflict with the upstream update.\n' >&2
-  printf 'Review %s against the new upstream version before rebuilding.\n' "$OVERLAY_PATCH" >&2
+printf '==> Building the Noctalia Greeter Arch package with makepkg...\n'
+(
+  cd "$WORK_DIR"
+  makepkg --syncdeps --noconfirm --force --cleanbuild
+)
+
+package_files=("$WORK_DIR"/noctalia-greeter-radova-[0-9]*.pkg.tar.zst)
+if ((${#package_files[@]} != 1)) || [[ ! -f "${package_files[0]}" ]]; then
+  printf 'ERROR: Expected one .pkg.tar.zst package from makepkg.\n' >&2
   exit 1
 fi
 
-printf '==> Configuring and building a release version...\n'
-meson setup "$BUILD_DIR" "$SOURCE_DIR" --prefix=/usr --buildtype=release
-ninja -C "$BUILD_DIR"
-
-printf '==> Running the upstream test suite...\n'
-meson test -C "$BUILD_DIR" --print-errorlogs
-
-printf '==> Installing Noctalia Greeter...\n'
-run_privileged meson install -C "$BUILD_DIR"
+PACKAGE_FILE="$SCRIPT_DIR/noctalia-greeter-radova-1-$(uname -m).pkg.tar.zst"
+cp -f -- "${package_files[0]}" "$PACKAGE_FILE"
+printf '==> Installing package: %s\n' "$PACKAGE_FILE"
+run_privileged pacman -U --noconfirm \
+  --overwrite '/usr/bin/noctalia-greeter*' \
+  --overwrite '/usr/lib/tmpfiles.d/noctalia-greeter.conf' \
+  --overwrite '/usr/share/noctalia-greeter/*' \
+  --overwrite '/usr/share/polkit-1/actions/org.noctalia.greeter.apply-appearance.policy' \
+  "$PACKAGE_FILE"
 
 configure_greetd_session
+WALLPAPER_FILE="/usr/share/noctalia-greeter/radova-wallpaper-greeter.png"
 configure_greeter_wallpaper
 
-printf '==> Installed and configured greetd. PAM and greetd service state were not changed.\n'
+printf '==> Built %s, installed and configured greetd. PAM and greetd service state were not changed.\n' "$PACKAGE_FILE"
