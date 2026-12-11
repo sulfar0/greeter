@@ -1,5 +1,5 @@
 diff --git a/src/greeter/greeter_surface.cpp b/src/greeter/greeter_surface.cpp
-index 8fc3a68..52b0e24 100644
+index 8fc3a68..fb1e52b 100644
 --- a/src/greeter/greeter_surface.cpp
 +++ b/src/greeter/greeter_surface.cpp
 @@ -325,7 +325,7 @@ void GreeterSurface::initialize(RenderContext* context) {
@@ -44,6 +44,15 @@ index 8fc3a68..52b0e24 100644
    const float contentLeft = panelX + panelPadding;
    const float contentWidth = panelWidth - panelPadding * 2.0f;
  
+@@ -1277,6 +1274,6 @@ void GreeterSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
+       RoundedRectStyle{
+-          .fill = colorForRole(ColorRole::SurfaceVariant),
+-          .border = colorForRole(ColorRole::Outline),
++          .fill = colorForRole(ColorRole::SurfaceVariant, 0.76f),
++          .border = colorForRole(ColorRole::OnSurface, 0.30f),
+           .fillMode = FillMode::Solid,
+           .radius = Style::scaledRadiusXl(),
+           .softness = 1.0f,
 @@ -1345,9 +1342,9 @@ void GreeterSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
  
    const bool showPasswordStep = m_passwordVisible;

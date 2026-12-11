@@ -34,6 +34,9 @@ requests administrator access only when needed. After installation, it backs up
 It does not change PAM or enable/restart the greetd service. If it finds a
 custom greetd command, it stops instead of overwriting it.
 
+The login card uses the synced theme surface with partial transparency and a
+subtle outline, allowing the wallpaper to show through for a glass-like look.
+
 The script also initializes the system greeter state, installs
 `radova-wallpaper-greeter.png` under `/var/lib/noctalia-greeter` as the initial
 wallpaper, and selects the **Synced** color scheme. The image is stored in
